@@ -2,10 +2,13 @@ import pytest
 from fastapi.testclient import TestClient
 import tempfile
 import os
+from moto import mock_aws
 
 from app.api.main import app
 from app.db.sqlite_repository import SqliteIncidentRepository
 import app.db.sqlite_repository as db_module
+from app.services.s3_storage import S3StorageService
+import app.services.s3_storage as s3_module
 
 @pytest.fixture
 def test_client():
@@ -191,41 +194,49 @@ def test_flow_rate_question_returns_direct_concise_telemetry(test_client):
     assert "Executive Incident Debrief" not in data["response"]
 
 def test_archive_incident_lifecycle(test_client):
-    rep = test_client.post("/api/v1/incidents", json={
-        "reporter_name": "Archive Tester",
-        "reporter_phone": "9999999999",
-        "ward_id": "WARD-ARCHIVE",
-        "ward_name": "Archive Ward",
-        "latitude": 12.9,
-        "longitude": 77.6,
-        "drain_blockage_level": "CLEAR",
-        "water_depth_cm": 0.0,
-        "description": "Routine verification",
-        "landmark": "Bridge"
-    }).json()
-    inc_id = rep["id"]
+    with mock_aws():
+        # Initialize mock S3 storage fixture
+        s3 = S3StorageService(bucket_name="monsoon-sentinel-evidence", region_name="ap-south-1")
+        s3._ensure_bucket_exists()
+        s3_module._s3_storage_service = s3
 
-    # Walk to VERIFIED
-    test_client.post(f"/api/v1/incidents/{inc_id}/analyze")
-    test_client.post(f"/api/v1/incidents/{inc_id}/prioritize")
-    test_client.post(f"/api/v1/incidents/{inc_id}/recommend")
-    test_client.post(f"/api/v1/incidents/{inc_id}/approval", json={
-        "approved": True, "reviewer": "Supervisor", "rationale": "Ok"
-    })
-    test_client.post(f"/api/v1/incidents/{inc_id}/tasks")
-    test_client.post(f"/api/v1/incidents/{inc_id}/resolve", json={"resolution_notes": "Done"})
-    test_client.post(f"/api/v1/incidents/{inc_id}/verify", json={
-        "sensor_flow_rate_lps": 80.0, "post_clearance_depth_cm": 0.0, "simulate_failure": False
-    })
+        rep = test_client.post("/api/v1/incidents", json={
+            "reporter_name": "Archive Tester",
+            "reporter_phone": "9999999999",
+            "ward_id": "WARD-ARCHIVE",
+            "ward_name": "Archive Ward",
+            "latitude": 12.9,
+            "longitude": 77.6,
+            "drain_blockage_level": "CLEAR",
+            "water_depth_cm": 0.0,
+            "description": "Routine verification",
+            "landmark": "Bridge"
+        }).json()
+        inc_id = rep["id"]
 
-    # Archive to S3
-    archive_resp = test_client.post(f"/api/v1/incidents/{inc_id}/archive")
-    assert archive_resp.status_code == 200
-    arch_data = archive_resp.json()
-    assert arch_data["archived"] is True
-    assert arch_data["s3_archive_key"] == f"archives/{inc_id}.json"
-    assert arch_data["purged_from_database"] is True
+        # Walk to VERIFIED with valid payload lengths (rationale >= 3 chars, resolution_notes >= 5 chars)
+        test_client.post(f"/api/v1/incidents/{inc_id}/analyze")
+        test_client.post(f"/api/v1/incidents/{inc_id}/prioritize")
+        test_client.post(f"/api/v1/incidents/{inc_id}/recommend")
+        test_client.post(f"/api/v1/incidents/{inc_id}/approval", json={
+            "approved": True, "reviewer": "Supervisor", "rationale": "Approved for dispatch"
+        })
+        test_client.post(f"/api/v1/incidents/{inc_id}/tasks")
+        test_client.post(f"/api/v1/incidents/{inc_id}/resolve", json={"resolution_notes": "Culvert clearing completed successfully"})
+        test_client.post(f"/api/v1/incidents/{inc_id}/verify", json={
+            "sensor_flow_rate_lps": 80.0, "post_clearance_depth_cm": 0.0, "simulate_failure": False
+        })
 
-    # Confirm incident is purged from active database
-    get_resp = test_client.get(f"/api/v1/incidents/{inc_id}")
-    assert get_resp.status_code == 404
+        # Archive to S3: Stores incident JSON in S3 cold storage and purges from active database
+        archive_resp = test_client.post(f"/api/v1/incidents/{inc_id}/archive")
+        assert archive_resp.status_code == 200
+        arch_data = archive_resp.json()
+        assert arch_data["archived"] is True
+        assert arch_data["s3_archive_key"] == f"archives/{inc_id}.json"
+        assert arch_data["purged_from_database"] is True
+
+        # Confirm incident is purged from active database:
+        # A 404 response on GET /incidents/{id} is strictly expected by design because the record
+        # was archived to cold S3 storage and deleted from the hot operational database (DynamoDB/SQLite).
+        get_resp = test_client.get(f"/api/v1/incidents/{inc_id}")
+        assert get_resp.status_code == 404

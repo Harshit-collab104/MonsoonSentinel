@@ -239,7 +239,7 @@ class MonsoonAgentOrchestrator:
         return {
             "response": inference_out.get("response", ""),
             "incident_id": incident_id,
-            "incident_status": None,  # Don't clutter casual Q&A with full-width badges
+            "incident_status": inc.status.value if inc else None,
             "risk_score": None,
             "severity": None,
             "reasoning_summary": "",  # Don't repeat the risk paragraph on every question
