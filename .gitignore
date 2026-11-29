@@ -59,6 +59,7 @@ MANIFEST
 # Local databases, telemetry dumps & secrets
 # ------------------------------------------------------------------------------
 *.db
+monsoon_sentinel.db
 *.sqlite3
 *.db-journal
 *.sqlite3-journal

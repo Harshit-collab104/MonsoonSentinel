@@ -7,7 +7,7 @@ from app.core.enums import BlockageSeverity
 SEED_REPORTS = [
     {
         "reporter_name": "Aarav Sharma",
-        "reporter_phone": "+91-98765-43210",
+        "reporter_phone": "000-000-0000",
         "ward_id": "WARD-BLR-01",
         "ward_name": "Bengaluru - Koramangala 80ft Road & Ejipura Outfall",
         "latitude": 12.9345,
@@ -20,7 +20,7 @@ SEED_REPORTS = [
     },
     {
         "reporter_name": "Priya Nair",
-        "reporter_phone": "+91-98111-22334",
+        "reporter_phone": "000-000-0001",
         "ward_id": "WARD-BLR-02",
         "ward_name": "Bengaluru - Silk Board Junction & Madiwala Basin",
         "latitude": 12.9172,
@@ -33,7 +33,7 @@ SEED_REPORTS = [
     },
     {
         "reporter_name": "Rajesh Kulkarni",
-        "reporter_phone": "+91-98222-33445",
+        "reporter_phone": "000-000-0002",
         "ward_id": "WARD-BOM-01",
         "ward_name": "Mumbai - Hindmata Cinema & Dadar TT Pumping Station",
         "latitude": 19.0178,
@@ -46,7 +46,7 @@ SEED_REPORTS = [
     },
     {
         "reporter_name": "Farhan Merchant",
-        "reporter_phone": "+91-97666-55443",
+        "reporter_phone": "000-000-0003",
         "ward_id": "WARD-BOM-02",
         "ward_name": "Mumbai - Milan Subway & Santacruz West SWD",
         "latitude": 19.0833,
@@ -59,7 +59,7 @@ SEED_REPORTS = [
     },
     {
         "reporter_name": "Sunil Verma",
-        "reporter_phone": "+91-99100-11223",
+        "reporter_phone": "000-000-0004",
         "ward_id": "WARD-DEL-01",
         "ward_name": "Delhi - Minto Bridge Railway Underpass Basin",
         "latitude": 28.6358,
@@ -72,7 +72,7 @@ SEED_REPORTS = [
     },
     {
         "reporter_name": "Kavitha Raman",
-        "reporter_phone": "+91-94440-99887",
+        "reporter_phone": "000-000-0005",
         "ward_id": "WARD-CHE-01",
         "ward_name": "Chennai - Velachery 100ft Road & Lake Canal",
         "latitude": 12.9792,
@@ -85,7 +85,7 @@ SEED_REPORTS = [
     },
     {
         "reporter_name": "Vikram Sen",
-        "reporter_phone": "+91-97444-55667",
+        "reporter_phone": "000-000-0006",
         "ward_id": "WARD-BLR-03",
         "ward_name": "Bengaluru - Bellandur Lake Spillway & Eco-Space Sluice",
         "latitude": 12.9260,
