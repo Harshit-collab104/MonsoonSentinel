@@ -278,6 +278,13 @@ class IncidentService:
             # Idempotent return
             return incident
 
+        if incident.status != IncidentStatus.APPROVED:
+            raise InvalidStateTransitionError(
+                current_status=incident.status.value,
+                target_status=IncidentStatus.IN_PROGRESS.value,
+                reason=f"Task creation requires status APPROVED, but current status is '{incident.status.value}'."
+            )
+
         rec = incident.recommended_action or {}
         raw_action = action_type_override.value if action_type_override else rec.get("action_type", ActionType.DEPLOY_DEWATERING_PUMP.value)
         action_type_enum = ActionType(raw_action) if raw_action in [a.value for a in ActionType] else ActionType.DEPLOY_DEWATERING_PUMP
@@ -293,19 +300,31 @@ class IncidentService:
         )
         incident.response_task = task
 
-        if incident.status == IncidentStatus.APPROVED:
-            incident = self.transition_state(
-                incident, IncidentStatus.IN_PROGRESS,
+        allowed = self.VALID_TRANSITIONS.get(incident.status, [])
+        if IncidentStatus.IN_PROGRESS not in allowed:
+            raise InvalidStateTransitionError(
+                current_status=incident.status.value,
+                target_status=IncidentStatus.IN_PROGRESS.value,
+                reason=f"Valid next states are: {[s.value for s in allowed]}"
+            )
+
+        old_status = incident.status
+        incident.status = IncidentStatus.IN_PROGRESS
+        incident.updated_at = datetime.now(timezone.utc)
+        incident.audit_history.append(
+            AuditLogEntry(
                 actor="dispatch_system",
                 action="DISPATCH_TASK",
+                from_status=old_status.value,
+                to_status=IncidentStatus.IN_PROGRESS.value,
                 reason=f"Field crew dispatched: {task.assigned_unit}. Note: Physical clearance is ongoing.",
                 details={"task_id": task.task_id, "action_type": task.action_type.value}
             )
-        else:
-            try:
-                incident = self.repo.save_task_dispatch(incident)
-            except TaskAlreadyExistsError:
-                return self._get_or_raise(incident_id)
+        )
+        try:
+            incident = self.repo.save_task_dispatch(incident)
+        except TaskAlreadyExistsError:
+            return self._get_or_raise(incident_id)
 
         return incident
 
@@ -342,8 +361,8 @@ class IncidentService:
     def verify_resolution(
         self,
         incident_id: str,
-        sensor_flow_rate_lps: float = 75.0,
-        post_clearance_depth_cm: float = 0.0,
+        sensor_flow_rate_lps: float,
+        post_clearance_depth_cm: float,
         inspection_photo: Optional[str] = None,
         simulate_failure: bool = False
     ) -> Incident:
@@ -367,6 +386,8 @@ class IncidentService:
             verified_at=datetime.now(timezone.utc),
             verified_by="Municipal IoT Culvert Telemetry & Quality Assurance",
             simulated=True,
+            is_manual_override=False,
+            reading_source="Simulated IoT",
             sensor_flow_rate_lps=sensor_flow_rate_lps,
             post_clearance_depth_cm=post_clearance_depth_cm,
             notes="Water level cleared below safety threshold and drain flow restored to normal velocity." if passed else "Warning: Telemetry indicates persistent pooling or restricted culvert discharge.",
@@ -441,6 +462,8 @@ class IncidentService:
         if incident.verification:
             incident.verification.verified = True
             incident.verification.verified_by = f"Supervisor Override ({reviewer})"
+            incident.verification.is_manual_override = True
+            incident.verification.reading_source = "manual override"
             incident.verification.notes = f"Supervisor override verified by {reviewer}: {rationale}"
         else:
             incident.verification = VerificationResult(
@@ -448,6 +471,8 @@ class IncidentService:
                 verified_at=datetime.now(timezone.utc),
                 verified_by=f"Supervisor Override ({reviewer})",
                 simulated=False,
+                is_manual_override=True,
+                reading_source="manual override",
                 sensor_flow_rate_lps=60.0,
                 post_clearance_depth_cm=0.0,
                 notes=f"Supervisor override verified by {reviewer}: {rationale}",

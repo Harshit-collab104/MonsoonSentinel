@@ -45,3 +45,20 @@ def test_task_creation_idempotency(service):
 
     inc3 = service.create_response_task(inc.id)
     assert inc3.response_task.task_id == first_task_id
+
+def test_task_creation_fails_on_unapproved_incident(service):
+    from app.core.exceptions import InvalidStateTransitionError
+    report = CitizenReportCreate(
+        reporter_name="Citizen B",
+        ward_id="WARD-13",
+        ward_name="North Metro",
+        latitude=12.98,
+        longitude=77.60,
+        drain_blockage_level=BlockageSeverity.SEVERE,
+        description="Drain partially blocked"
+    )
+    inc = service.create_incident(report)
+    # Incident is in status NEW, not APPROVED
+    with pytest.raises(InvalidStateTransitionError):
+        service.create_response_task(inc.id)
+

@@ -161,15 +161,15 @@ class DynamoDbIncidentRepository(IncidentRepositoryBase):
 
     def save_task_dispatch(self, incident: Incident) -> Incident:
         """Atomically persist response task dispatch ensuring
-        attribute_exists(pk) AND (#has_task = :false_val OR attribute_not_exists(has_active_task)).
+        attribute_exists(pk) AND #st = :approved_st AND (#has_task = :false_val OR attribute_not_exists(has_active_task)).
         """
         item = self._build_item(incident)
         try:
             self._table.put_item(
                 Item=item,
-                ConditionExpression="attribute_exists(pk) AND (#has_task = :false_val OR attribute_not_exists(has_active_task))",
-                ExpressionAttributeNames={"#has_task": "has_active_task"},
-                ExpressionAttributeValues={":false_val": False}
+                ConditionExpression="attribute_exists(pk) AND #st = :approved_st AND (#has_task = :false_val OR attribute_not_exists(has_active_task))",
+                ExpressionAttributeNames={"#st": "status", "#has_task": "has_active_task"},
+                ExpressionAttributeValues={":approved_st": IncidentStatus.APPROVED.value, ":false_val": False}
             )
             return incident
         except ClientError as e:
@@ -179,6 +179,12 @@ class DynamoDbIncidentRepository(IncidentRepositoryBase):
                     raise IncidentNotFoundError(incident.id)
                 if existing.response_task is not None:
                     raise TaskAlreadyExistsError(incident.id, existing.response_task.task_id)
+                if existing.status != IncidentStatus.APPROVED:
+                    raise InvalidStateTransitionError(
+                        current_status=existing.status.value,
+                        target_status=incident.status.value,
+                        reason=f"DynamoDB conditional check failed: task creation requires status '{IncidentStatus.APPROVED.value}', but current status is '{existing.status.value}'."
+                    )
             raise
 
     def delete(self, incident_id: str) -> bool:

@@ -117,3 +117,16 @@ def test_contract_save_task_dispatch_idempotency(repo):
     # Second dispatch raises TaskAlreadyExistsError
     with pytest.raises(TaskAlreadyExistsError):
         repo.save_task_dispatch(inc)
+
+def test_contract_save_task_dispatch_requires_approved_status(repo):
+    inc = _sample_incident("INC-DISP-UNAPPROVED", status=IncidentStatus.NEW)
+    repo.save(inc)
+
+    inc.response_task = ResponseTask(
+        incident_id=inc.id,
+        action_type=ActionType.DISPATCH_SUPER_SUCKER,
+        assigned_unit="Sector 12 Unit",
+        priority="CRITICAL"
+    )
+    with pytest.raises(InvalidStateTransitionError):
+        repo.save_task_dispatch(inc)

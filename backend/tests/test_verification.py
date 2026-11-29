@@ -59,3 +59,23 @@ def test_failed_verification_transitions_to_needs_human_review(service):
     assert failed_inc.status == IncidentStatus.NEEDS_HUMAN_REVIEW
     assert failed_inc.verification.verified is False
     assert "Verification failed" in failed_inc.audit_history[-1].reason
+
+def test_supervisor_override_verify_labels_manual_override(service):
+    inc = _setup_resolved_incident(service)
+    failed_inc = service.verify_resolution(
+        inc.id,
+        sensor_flow_rate_lps=5.0,
+        post_clearance_depth_cm=15.0
+    )
+    assert failed_inc.status == IncidentStatus.NEEDS_HUMAN_REVIEW
+
+    overridden = service.supervisor_override_verify(
+        inc.id,
+        reviewer="Officer_Smith",
+        rationale="Visual inspection confirmed culvert is clear."
+    )
+    assert overridden.status == IncidentStatus.VERIFIED
+    assert overridden.verification.verified is True
+    assert overridden.verification.is_manual_override is True
+    assert overridden.verification.reading_source == "manual override"
+

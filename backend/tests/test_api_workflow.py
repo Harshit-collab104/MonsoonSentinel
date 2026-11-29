@@ -65,6 +65,10 @@ def test_full_api_workflow_end_to_end(client):
     assert recommended["status"] == "AWAITING_APPROVAL"
     assert recommended["recommended_action"] is not None
 
+    # Out-of-order task creation attempt before approval must be rejected
+    out_of_order_task_resp = client.post(f"/api/v1/incidents/{inc_id}/tasks")
+    assert out_of_order_task_resp.status_code == 400
+
     # Step 7: Human supervisor review & approval
     appr_payload = {
         "approved": True,
@@ -94,6 +98,10 @@ def test_full_api_workflow_end_to_end(client):
     assert resolved["status"] == "RESOLVED"
 
     # Step 10: Verification telemetry
+    # Verification without explicit flow rate & depth must be rejected with 422
+    ver_empty_resp = client.post(f"/api/v1/incidents/{inc_id}/verify", json={})
+    assert ver_empty_resp.status_code == 422
+
     ver_payload = {
         "sensor_flow_rate_lps": 85.0,
         "post_clearance_depth_cm": 0.0,
@@ -250,4 +258,6 @@ def test_human_review_supervisor_actions(client):
     assert override_resp.status_code == 200
     assert override_resp.json()["status"] == "VERIFIED"
     assert override_resp.json()["verification"]["verified"] is True
+    assert override_resp.json()["verification"]["is_manual_override"] is True
+    assert override_resp.json()["verification"]["reading_source"] == "manual override"
 

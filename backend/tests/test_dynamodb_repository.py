@@ -182,3 +182,26 @@ def test_dynamodb_duplicate_task_prevention(dynamodb_env):
     # Second dispatch attempted
     with pytest.raises(TaskAlreadyExistsError):
         repo.save_task_dispatch(inc)
+
+def test_dynamodb_save_task_dispatch_requires_approved(dynamodb_env):
+    repo = dynamodb_env
+    report = CitizenReportCreate(
+        reporter_name="Citizen",
+        ward_id="WARD-TASK-2",
+        ward_name="Sector 2",
+        latitude=12.97,
+        longitude=77.59,
+        drain_blockage_level=BlockageSeverity.SEVERE,
+        description="Drain issue"
+    )
+    inc = Incident(id="INC-TASK-DDB-UNAPPROVED", report=report, status=IncidentStatus.NEW)
+    repo.save(inc)
+
+    inc.response_task = ResponseTask(
+        incident_id=inc.id,
+        action_type=ActionType.DEPLOY_DEWATERING_PUMP,
+        assigned_unit="Lakeside Unit 1",
+        priority="HIGH"
+    )
+    with pytest.raises(InvalidStateTransitionError):
+        repo.save_task_dispatch(inc)

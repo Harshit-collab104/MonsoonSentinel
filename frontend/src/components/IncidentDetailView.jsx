@@ -654,7 +654,13 @@ export default function IncidentDetailView({
             <span className="text-[#FAFAFA]">
               Verification: {verification.verified ? 'Passed (Verified)' : 'Failed (Needs Review)'}
             </span>
-            <span className="text-[#71717A]">{verification.simulated ? 'Simulated IoT' : 'Live Sensor'}</span>
+            <span className="text-[#71717A]">
+              {verification.is_manual_override || verification.reading_source === 'manual override' || (verification.verified_by && verification.verified_by.toLowerCase().includes('override'))
+                ? 'manual override'
+                : verification.simulated
+                  ? 'Simulated IoT'
+                  : 'Live Sensor'}
+            </span>
           </div>
           <div className="text-[#A1A1AA]">
             <ReactMarkdown>{verification.notes}</ReactMarkdown>

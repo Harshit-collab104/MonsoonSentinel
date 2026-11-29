@@ -97,13 +97,20 @@ class SqliteIncidentRepository(IncidentRepositoryBase):
     def save_task_dispatch(self, incident: Incident) -> Incident:
         with self._lock:
             with self._get_connection() as conn:
-                cursor = conn.execute("SELECT data_json FROM incidents WHERE id = ?", (incident.id,))
+                cursor = conn.execute("SELECT status, data_json FROM incidents WHERE id = ?", (incident.id,))
                 row = cursor.fetchone()
                 if not row:
                     raise IncidentNotFoundError(incident.id)
                 existing = Incident.model_validate_json(row["data_json"])
                 if existing.response_task is not None:
                     raise TaskAlreadyExistsError(incident.id, existing.response_task.task_id)
+                current_db_status = row["status"]
+                if current_db_status != IncidentStatus.APPROVED.value:
+                    raise InvalidStateTransitionError(
+                        current_status=current_db_status,
+                        target_status=incident.status.value,
+                        reason=f"Task creation requires status '{IncidentStatus.APPROVED.value}', but current status is '{current_db_status}'."
+                    )
                 return self.save(incident)
 
     def delete(self, incident_id: str) -> bool:

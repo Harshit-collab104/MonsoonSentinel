@@ -24,8 +24,8 @@ class ResolutionRequest(BaseModel):
     evidence_url: Optional[str] = Field(None, description="Photo or sensor evidence URL")
 
 class VerificationRequest(BaseModel):
-    sensor_flow_rate_lps: float = Field(75.0, description="Post-clearance culvert flow rate in L/s")
-    post_clearance_depth_cm: float = Field(0.0, description="Residual water depth in cm")
+    sensor_flow_rate_lps: float = Field(..., ge=0.0, description="Post-clearance culvert flow rate in L/s")
+    post_clearance_depth_cm: float = Field(..., ge=0.0, description="Residual water depth in cm")
     inspection_photo: Optional[str] = None
     simulate_failure: bool = Field(False, description="Simulate sensor anomaly or insufficient drainage")
 

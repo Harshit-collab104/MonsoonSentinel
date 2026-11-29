@@ -49,6 +49,8 @@ class VerificationResult(BaseModel):
     verified_at: datetime = Field(default_factory=utc_now)
     verified_by: str = "Automated Telemetry & Quality Inspection"
     simulated: bool = True
+    is_manual_override: bool = False
+    reading_source: str = "Live Sensor"
     sensor_flow_rate_lps: float = 0.0
     post_clearance_depth_cm: float = 0.0
     notes: str = ""
