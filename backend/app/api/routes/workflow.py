@@ -1,16 +1,19 @@
+import logging
 from typing import Optional
 from pydantic import BaseModel, Field
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
 from app.models.incident import Incident
 from app.services.incident_service import IncidentService
 from app.agent.orchestrator import get_orchestrator
+from app.core.security import verify_supervisor_api_key
 from app.core.exceptions import (
     IncidentNotFoundError,
     InvalidStateTransitionError,
     TaskAlreadyExistsError
 )
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/incidents", tags=["workflow"])
 service = IncidentService()
 
@@ -68,10 +71,17 @@ def run_agent_triage_pipeline(incident_id: str):
         return orch.process_incident_end_to_end(incident_id)
     except IncidentNotFoundError:
         raise HTTPException(status_code=404, detail=f"Incident {incident_id} not found")
-    except Exception as e:
+    except InvalidStateTransitionError as e:
         raise HTTPException(status_code=400, detail=str(e))
+    except Exception:
+        logger.exception("Agent triage error for incident %s", incident_id)
+        raise HTTPException(status_code=500, detail="Agent triage failed due to an internal error.")
 
-@router.post("/{incident_id}/approval", response_model=Incident)
+@router.post(
+    "/{incident_id}/approval",
+    response_model=Incident,
+    dependencies=[Depends(verify_supervisor_api_key)],
+)
 def review_approval(incident_id: str, payload: HumanApprovalRequest):
     """Step 7 & 8: Human supervisor reviews proposed response; on approval, response task is created."""
     try:
@@ -86,7 +96,11 @@ def review_approval(incident_id: str, payload: HumanApprovalRequest):
     except InvalidStateTransitionError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-@router.post("/{incident_id}/tasks", response_model=Incident)
+@router.post(
+    "/{incident_id}/tasks",
+    response_model=Incident,
+    dependencies=[Depends(verify_supervisor_api_key)],
+)
 def create_task(incident_id: str):
     """Step 8: Dispatches response task. Idempotent: duplicate calls return the existing task."""
     try:
@@ -96,7 +110,11 @@ def create_task(incident_id: str):
     except InvalidStateTransitionError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-@router.post("/{incident_id}/resolve", response_model=Incident)
+@router.post(
+    "/{incident_id}/resolve",
+    response_model=Incident,
+    dependencies=[Depends(verify_supervisor_api_key)],
+)
 def record_resolution(incident_id: str, payload: ResolutionRequest):
     """Step 9: Records field resolution and clearance notes with evidence."""
     try:
@@ -110,7 +128,11 @@ def record_resolution(incident_id: str, payload: ResolutionRequest):
     except InvalidStateTransitionError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-@router.post("/{incident_id}/verify", response_model=Incident)
+@router.post(
+    "/{incident_id}/verify",
+    response_model=Incident,
+    dependencies=[Depends(verify_supervisor_api_key)],
+)
 def verify_resolution(incident_id: str, payload: VerificationRequest):
     """Step 10: Verifies drainage telemetry. If telemetry fails, moves to NEEDS_HUMAN_REVIEW."""
     try:
@@ -138,7 +160,11 @@ class CancelRequest(BaseModel):
     reason: str = Field("Incident cancelled by supervisor.", min_length=3)
     reviewer: str = Field("Supervisor_Dispatch", description="Supervisor ID")
 
-@router.post("/{incident_id}/redispatch", response_model=Incident)
+@router.post(
+    "/{incident_id}/redispatch",
+    response_model=Incident,
+    dependencies=[Depends(verify_supervisor_api_key)],
+)
 def redispatch_incident(incident_id: str, payload: Optional[RedispatchRequest] = None):
     """Supervisor action: Re-dispatch field crew for an incident stuck in NEEDS_HUMAN_REVIEW."""
     try:
@@ -150,7 +176,11 @@ def redispatch_incident(incident_id: str, payload: Optional[RedispatchRequest] =
     except InvalidStateTransitionError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-@router.post("/{incident_id}/override-verify", response_model=Incident)
+@router.post(
+    "/{incident_id}/override-verify",
+    response_model=Incident,
+    dependencies=[Depends(verify_supervisor_api_key)],
+)
 def override_verify_incident(incident_id: str, payload: OverrideVerifyRequest):
     """Supervisor action: Manually override telemetry anomaly and mark incident as VERIFIED."""
     try:
@@ -164,7 +194,11 @@ def override_verify_incident(incident_id: str, payload: OverrideVerifyRequest):
     except InvalidStateTransitionError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-@router.post("/{incident_id}/cancel", response_model=Incident)
+@router.post(
+    "/{incident_id}/cancel",
+    response_model=Incident,
+    dependencies=[Depends(verify_supervisor_api_key)],
+)
 def cancel_incident(incident_id: str, payload: Optional[CancelRequest] = None):
     """Supervisor action: Cancel / close incident."""
     try:

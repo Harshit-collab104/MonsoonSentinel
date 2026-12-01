@@ -1,3 +1,4 @@
+import logging
 from typing import Optional
 import base64
 from fastapi import APIRouter, HTTPException, UploadFile, File, Form, Query
@@ -7,6 +8,7 @@ from app.services.s3_storage import get_s3_storage, FileValidationError
 from app.services.incident_service import IncidentService
 from app.core.exceptions import IncidentNotFoundError
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/evidence", tags=["evidence"])
 service = IncidentService()
 
@@ -56,8 +58,11 @@ async def upload_evidence_multipart(
         raise HTTPException(status_code=404, detail=f"Incident {incident_id} not found")
     except FileValidationError as e:
         raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"S3 upload error: {str(e)}")
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("S3 upload error for incident %s", incident_id)
+        raise HTTPException(status_code=500, detail="Failed to upload evidence file.")
 
 @router.post("/upload-json/{incident_id}")
 def upload_evidence_json(
@@ -100,8 +105,11 @@ def upload_evidence_json(
         raise HTTPException(status_code=404, detail=f"Incident {incident_id} not found")
     except FileValidationError as e:
         raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"S3 upload error: {str(e)}")
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("S3 upload error for incident %s", incident_id)
+        raise HTTPException(status_code=500, detail="Failed to upload evidence file.")
 
 @router.get("/presigned-url")
 def get_presigned_url(
@@ -110,9 +118,36 @@ def get_presigned_url(
 ):
     """Generates a secure, time-limited presigned GET URL for private evidence inspection."""
     clean_key = s3_key.strip().strip('"').strip("'").lstrip("/")
+    parts = clean_key.split("/")
+    if (
+        len(parts) < 3
+        or parts[0] != "evidence"
+        or not parts[1]
+        or not all(parts)
+        or ".." in parts
+    ):
+        raise HTTPException(status_code=400, detail="Invalid evidence S3 key format")
+
+    incident_id = parts[1]
+    inc = service.repo.get(incident_id)
+    if not inc:
+        raise HTTPException(status_code=404, detail=f"Incident {incident_id} not found")
+
+    known_keys = {
+        key.strip().strip('"').strip("'").lstrip("/")
+        for key in [
+            inc.report.image_url,
+            inc.response_task.evidence_url if inc.response_task else None,
+        ]
+        if key
+    }
+    if clean_key not in known_keys:
+        raise HTTPException(status_code=403, detail="S3 key does not belong to an existing incident record")
+
     try:
         s3 = get_s3_storage()
         url = s3.generate_presigned_url(clean_key, expires_in_seconds=expires_in)
         return {"s3_key": clean_key, "presigned_url": url, "expires_in_seconds": expires_in}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Presigned URL generation error: {str(e)}")
+    except Exception:
+        logger.exception("Presigned URL generation error for key %s", clean_key)
+        raise HTTPException(status_code=500, detail="Failed to generate presigned evidence URL.")

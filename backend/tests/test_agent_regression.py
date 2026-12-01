@@ -10,12 +10,16 @@ import app.db.sqlite_repository as db_module
 from app.services.s3_storage import S3StorageService
 import app.services.s3_storage as s3_module
 
+TEST_SUPERVISOR_KEY = "test-supervisor-api-key"
+AUTH_HEADERS = {"X-API-Key": TEST_SUPERVISOR_KEY}
+
 @pytest.fixture
-def test_client():
+def test_client(monkeypatch):
     fd, path = tempfile.mkstemp(suffix=".db")
     os.close(fd)
     test_repo = SqliteIncidentRepository(path)
     db_module._default_repo = test_repo
+    monkeypatch.setenv("SUPERVISOR_API_KEY", TEST_SUPERVISOR_KEY)
 
     with TestClient(app) as client:
         yield client
@@ -169,17 +173,17 @@ def test_flow_rate_question_returns_direct_concise_telemetry(test_client):
         "approved": True,
         "reviewer": "Supervisor",
         "rationale": "Approve"
-    })
-    test_client.post(f"/api/v1/incidents/{inc_id}/tasks")
+    }, headers=AUTH_HEADERS)
+    test_client.post(f"/api/v1/incidents/{inc_id}/tasks", headers=AUTH_HEADERS)
     test_client.post(f"/api/v1/incidents/{inc_id}/resolve", json={
         "resolution_notes": "Cleaned",
         "evidence_url": "s3://test/clean.jpg"
-    })
+    }, headers=AUTH_HEADERS)
     test_client.post(f"/api/v1/incidents/{inc_id}/verify", json={
         "sensor_flow_rate_lps": 85.0,
         "post_clearance_depth_cm": 0.5,
         "simulate_failure": False
-    })
+    }, headers=AUTH_HEADERS)
 
     # Ask specific flow rate question
     resp = test_client.post("/api/v1/agent/chat", json={
@@ -220,15 +224,15 @@ def test_archive_incident_lifecycle(test_client):
         test_client.post(f"/api/v1/incidents/{inc_id}/recommend")
         test_client.post(f"/api/v1/incidents/{inc_id}/approval", json={
             "approved": True, "reviewer": "Supervisor", "rationale": "Approved for dispatch"
-        })
-        test_client.post(f"/api/v1/incidents/{inc_id}/tasks")
-        test_client.post(f"/api/v1/incidents/{inc_id}/resolve", json={"resolution_notes": "Culvert clearing completed successfully"})
+        }, headers=AUTH_HEADERS)
+        test_client.post(f"/api/v1/incidents/{inc_id}/tasks", headers=AUTH_HEADERS)
+        test_client.post(f"/api/v1/incidents/{inc_id}/resolve", json={"resolution_notes": "Culvert clearing completed successfully"}, headers=AUTH_HEADERS)
         test_client.post(f"/api/v1/incidents/{inc_id}/verify", json={
             "sensor_flow_rate_lps": 80.0, "post_clearance_depth_cm": 0.0, "simulate_failure": False
-        })
+        }, headers=AUTH_HEADERS)
 
         # Archive to S3: Stores incident JSON in S3 cold storage and purges from active database
-        archive_resp = test_client.post(f"/api/v1/incidents/{inc_id}/archive")
+        archive_resp = test_client.post(f"/api/v1/incidents/{inc_id}/archive", headers=AUTH_HEADERS)
         assert archive_resp.status_code == 200
         arch_data = archive_resp.json()
         assert arch_data["archived"] is True

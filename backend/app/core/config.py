@@ -1,12 +1,29 @@
 import os
-from typing import Optional
+from typing import List, Optional
 
 from pydantic import BaseModel
+
+
+def parse_allowed_origins(raw_origins: str) -> List[str]:
+    """Parse comma-separated CORS origins, stripping whitespace/slashes and rejecting wildcards."""
+    origins: List[str] = []
+    for item in (raw_origins or "").split(","):
+        cleaned = item.strip().rstrip("/")
+        if cleaned and cleaned != "*":
+            origins.append(cleaned)
+    return origins
 
 
 class Settings(BaseModel):
     PROJECT_NAME: str = "Monsoon Sentinel"
     API_V1_PREFIX: str = "/api/v1"
+
+    # Security & CORS Configuration
+    ALLOWED_ORIGINS: str = os.getenv(
+        "ALLOWED_ORIGINS",
+        "http://localhost:5173,http://127.0.0.1:5173",
+    )
+    SUPERVISOR_API_KEY: str = os.getenv("SUPERVISOR_API_KEY", "")
 
     # Storage Backend Selection: "sqlite" (default local) or "dynamodb"
     STORAGE_BACKEND: str = os.getenv("STORAGE_BACKEND", "dynamodb").lower()

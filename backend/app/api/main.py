@@ -1,4 +1,5 @@
 from contextlib import asynccontextmanager
+import logging
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -6,12 +7,12 @@ from fastapi.responses import JSONResponse
 from mangum import Mangum
 
 from app.api.routes.agent import router as agent_router
+from app.api.routes.evidence import router as evidence_router
 from app.api.routes.incidents import router as incidents_router
 from app.api.routes.stats import router as stats_router
 from app.api.routes.workflow import router as workflow_router
-from app.core.config import settings
+from app.core.config import parse_allowed_origins, settings
 from app.core.exceptions import (
-    IncidentError,
     IncidentNotFoundError,
     InvalidStateTransitionError,
     TaskAlreadyExistsError,
@@ -21,6 +22,8 @@ from app.core.exceptions import (
 )
 from app.db.seed import seed_database
 
+logger = logging.getLogger(__name__)
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -28,7 +31,7 @@ async def lifespan(app: FastAPI):
     try:
         seed_database()
     except Exception as e:
-        print(f"Seed initialization note: {e}")
+        logger.warning("Seed initialization note: %s", e)
     yield
 
 
@@ -43,13 +46,13 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# CORS Middleware (permitting Vite frontend during local MVP development)
+# CORS Middleware constrained to ALLOWED_ORIGINS allowlist
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=parse_allowed_origins(settings.ALLOWED_ORIGINS),
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization", "X-API-Key"],
 )
 handler = Mangum(app, lifespan="off")
 
@@ -98,25 +101,33 @@ async def verification_failed_handler(request: Request, exc: VerificationFailedE
 
 @app.exception_handler(SageMakerConfigurationError)
 async def sagemaker_config_error_handler(request: Request, exc: SageMakerConfigurationError):
+    logger.error("SageMaker configuration error: %s", exc)
     return JSONResponse(
         status_code=503,
-        content={"error": "SAGEMAKER_CONFIGURATION_ERROR", "message": str(exc)},
+        content={"error": "SAGEMAKER_CONFIGURATION_ERROR", "message": "Inference service is misconfigured."},
     )
 
 
 @app.exception_handler(SageMakerInvocationError)
 async def sagemaker_invocation_error_handler(request: Request, exc: SageMakerInvocationError):
+    logger.error("SageMaker invocation error on endpoint %s: %s", exc.endpoint_name, exc)
     return JSONResponse(
         status_code=502,
         content={
             "error": "SAGEMAKER_INVOCATION_ERROR",
-            "message": str(exc),
-            "endpoint": exc.endpoint_name,
+            "message": "Inference service invocation failed.",
         },
     )
 
 
-from app.api.routes.evidence import router as evidence_router
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception):
+    logger.exception("Unhandled server exception on %s %s", request.method, request.url.path)
+    return JSONResponse(
+        status_code=500,
+        content={"error": "INTERNAL_SERVER_ERROR", "message": "An unexpected internal error occurred."},
+    )
+
 
 # Include Routers
 app.include_router(incidents_router, prefix=settings.API_V1_PREFIX)
@@ -124,31 +135,6 @@ app.include_router(workflow_router, prefix=settings.API_V1_PREFIX)
 app.include_router(agent_router, prefix=settings.API_V1_PREFIX)
 app.include_router(stats_router, prefix=settings.API_V1_PREFIX)
 app.include_router(evidence_router, prefix=settings.API_V1_PREFIX)
-
-
-from app.core.exceptions import (
-    IncidentError,
-    IncidentNotFoundError,
-    InvalidStateTransitionError,
-    TaskAlreadyExistsError,
-    VerificationFailedError,
-    SageMakerConfigurationError,
-    SageMakerInvocationError,
-)
-
-@app.exception_handler(SageMakerConfigurationError)
-async def sagemaker_config_handler(request: Request, exc: SageMakerConfigurationError):
-    return JSONResponse(
-        status_code=500,
-        content={"error": "SAGEMAKER_CONFIG_ERROR", "message": str(exc)}
-    )
-
-@app.exception_handler(SageMakerInvocationError)
-async def sagemaker_invocation_handler(request: Request, exc: SageMakerInvocationError):
-    return JSONResponse(
-        status_code=502,
-        content={"error": "SAGEMAKER_INVOCATION_ERROR", "message": str(exc), "endpoint": exc.endpoint_name}
-    )
 
 @app.get("/")
 def root():

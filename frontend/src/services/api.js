@@ -11,6 +11,15 @@ function resolveBaseUrl() {
 
 const BASE_URL = resolveBaseUrl();
 
+function getAuthHeaders() {
+  const apiKey = (
+    import.meta.env.VITE_SUPERVISOR_API_KEY ||
+    (typeof window !== 'undefined' ? window.sessionStorage?.getItem('supervisor_api_key') : '') ||
+    ''
+  ).trim();
+  return apiKey ? { 'X-API-Key': apiKey } : {};
+}
+
 async function request(endpoint, options = {}) {
   const url = `${BASE_URL}${endpoint}`;
   const controller = new AbortController();
@@ -19,6 +28,7 @@ async function request(endpoint, options = {}) {
   const config = {
     headers: {
       'Content-Type': 'application/json',
+      ...getAuthHeaders(),
       ...options.headers,
     },
     signal: options.signal || controller.signal,

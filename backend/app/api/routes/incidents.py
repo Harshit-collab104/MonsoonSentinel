@@ -1,9 +1,12 @@
+import logging
 from typing import List, Optional
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from app.models.incident import Incident, CitizenReportCreate
 from app.services.incident_service import IncidentService
-from app.core.exceptions import IncidentNotFoundError
+from app.core.security import verify_supervisor_api_key
+from app.core.exceptions import IncidentNotFoundError, InvalidStateTransitionError
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/incidents", tags=["incidents"])
 service = IncidentService()
 
@@ -47,13 +50,16 @@ def get_incident_audit(incident_id: str):
     except IncidentNotFoundError:
         raise HTTPException(status_code=404, detail=f"Incident {incident_id} not found")
 
-@router.post("/{incident_id}/archive")
+@router.post("/{incident_id}/archive", dependencies=[Depends(verify_supervisor_api_key)])
 def archive_incident(incident_id: str):
     """Archives verified/closed incident to S3 cold storage and purges from active database."""
     try:
         return service.archive_incident(incident_id)
     except IncidentNotFoundError:
         raise HTTPException(status_code=404, detail=f"Incident {incident_id} not found")
-    except Exception as e:
+    except InvalidStateTransitionError as e:
         raise HTTPException(status_code=400, detail=str(e))
+    except Exception:
+        logger.exception("Failed to archive incident %s", incident_id)
+        raise HTTPException(status_code=500, detail="Failed to archive incident to cold storage.")
 
