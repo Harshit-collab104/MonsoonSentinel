@@ -27,6 +27,15 @@ Parameters:
     Type: String
     Default: ""
 
+  AllowedOrigins:
+    Type: String
+    Default: "http://localhost:5173,http://127.0.0.1:5173"
+
+  SupervisorApiKey:
+    Type: String
+    Default: ""
+    NoEcho: true
+
 Resources:
   # Attach application permissions to the existing Lambda execution role.
   RuntimeAccessPolicy:
@@ -41,44 +50,35 @@ Resources:
           - Sid: IncidentTableAccess
             Effect: Allow
             Action:
-              - dynamodb:DescribeTable
               - dynamodb:GetItem
               - dynamodb:PutItem
-              - dynamodb:UpdateItem
               - dynamodb:DeleteItem
-              - dynamodb:Query
               - dynamodb:Scan
-              - dynamodb:BatchGetItem
-              - dynamodb:BatchWriteItem
             Resource:
               - !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${DynamoDBTableName}"
-              - !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${DynamoDBTableName}/index/*"
 
           - Sid: EvidenceBucketListing
             Effect: Allow
             Action:
               - s3:ListBucket
               - s3:GetBucketLocation
-              - s3:GetLifecycleConfiguration
-              - s3:PutLifecycleConfiguration
             Resource:
               - !Sub "arn:${AWS::Partition}:s3:::${EvidenceBucketName}"
 
-          - Sid: EvidenceObjectAccess
+          - Sid: EvidenceObjectWrite
+            Effect: Allow
+            Action:
+              - s3:PutObject
+            Resource:
+              - !Sub "arn:${AWS::Partition}:s3:::${EvidenceBucketName}/evidence/*"
+              - !Sub "arn:${AWS::Partition}:s3:::${EvidenceBucketName}/archives/*"
+
+          - Sid: EvidenceObjectRead
             Effect: Allow
             Action:
               - s3:GetObject
-              - s3:PutObject
-              - s3:DeleteObject
             Resource:
-              - !Sub "arn:${AWS::Partition}:s3:::${EvidenceBucketName}/*"
-
-          - Sid: SageMakerEndpointInvocation
-            Effect: Allow
-            Action:
-              - sagemaker:InvokeEndpoint
-            Resource:
-              - !Sub "arn:${AWS::Partition}:sagemaker:${AWS::Region}:${AWS::AccountId}:endpoint/*"
+              - !Sub "arn:${AWS::Partition}:s3:::${EvidenceBucketName}/evidence/*"
 
   # API Gateway REST API.
   SentinelApi:
@@ -111,6 +111,8 @@ Resources:
           S3_BUCKET_NAME: !Ref EvidenceBucketName
           USE_MOCK_SAGEMAKER: "true"
           SAGEMAKER_ENDPOINT_NAME: !Ref SageMakerEndpointName
+          ALLOWED_ORIGINS: !Ref AllowedOrigins
+          SUPERVISOR_API_KEY: !Ref SupervisorApiKey
 
       Events:
         RootApi:
