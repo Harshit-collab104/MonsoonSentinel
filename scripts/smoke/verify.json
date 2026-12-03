@@ -1,0 +1,5 @@
+{
+  "sensor_flow_rate_lps": 85.0,
+  "post_clearance_depth_cm": 0.0,
+  "simulate_failure": false
+}

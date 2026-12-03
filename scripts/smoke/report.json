@@ -1,0 +1,13 @@
+{
+  "id": "INC-2024-0001",
+  "reporter_name": "Arjun Singhal",
+  "reporter_phone": "000-000-0000",
+  "ward_id": "WARD-12",
+  "ward_name": "Central Metro & Commercial Hub",
+  "latitude": 12.9716,
+  "longitude": 77.5946,
+  "drain_blockage_level": "COMPLETE",
+  "water_depth_cm": 40.0,
+  "description": "Massive plastic clogging at main culvert intake under flyover.",
+  "landmark": "Near Metro Pillar 200"
+}

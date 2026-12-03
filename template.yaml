@@ -85,6 +85,8 @@ Resources:
     Type: AWS::Serverless::Api
     Properties:
       StageName: Prod
+      BinaryMediaTypes:
+        - multipart~1form-data
       EndpointConfiguration: REGIONAL
 
   # FastAPI application adapted through Mangum.
